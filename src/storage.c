@@ -148,6 +148,7 @@ void storage_find_and_remove_by_path(const char *fpath, void (*cb)(int wd)) {
     ListNode *node = head;
     int len = strlen(fpath);
     while (node != NULL) {
+        ListNode *next = node->next;
         // fprintf(stdout, "compare %s with %s\n", fpath, node->fpath);
         if (strncmp(node->fpath, fpath, len) == 0 &&
             (strlen(node->fpath) == len || node->fpath[len] == '/')) {
@@ -156,14 +157,15 @@ void storage_find_and_remove_by_path(const char *fpath, void (*cb)(int wd)) {
             // fflush(stdout);
             cb(wd);
             if (node == head) {
-                head = node->next;
+                head = next;
             } else {
-                prev->next = node->next;
+                prev->next = next;
             }
             free(node->fpath);
             free(node);
+        } else {
+            prev = node;
         }
-        prev = node;
-        node = node->next;
+        node = next;
     }
 }
