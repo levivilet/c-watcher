@@ -1,14 +1,26 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import pidusage from "pidusage";
 import { setTimeout } from "node:timers/promises";
 import waitForExpect from "wait-for-expect";
 
+// The rss value in /proc/<pid>/stat is only approximate since Linux 6.2,
+// smaps_rollup contains the exact value.
 const getStats = async (pid) => {
-  const stats = await pidusage(pid);
-  return stats;
+  const content = await readFile(`/proc/${pid}/smaps_rollup`, "utf8");
+  const match = content.match(/^Rss:\s+(\d+) kB$/m);
+  if (!match) {
+    throw new Error(`rss not found for process ${pid}`);
+  }
+  return { memory: Number.parseInt(match[1]) * 1024 };
 };
 
 const getTmpDir = () => {
@@ -66,12 +78,17 @@ beforeAll(() => {
 test("memory should stay the same when adding files", async () => {
   const tmpDir = await getTmpDir();
   const watcher = await createWatcher([tmpDir]);
+  // handling the first event touches some memory pages for the first time
+  await writeFile(`${tmpDir}/first.txt`, "");
+  await waitForExpect(() => {
+    expect(watcher.eventCount).toBe(2);
+  });
   const initialStats = await getStats(watcher.pid);
   for (let i = 0; i < 10_000; i++) {
     await writeFile(`${tmpDir}/${i}.txt`, "");
   }
   await waitForExpect(() => {
-    expect(watcher.eventCount).toBe(20_000);
+    expect(watcher.eventCount).toBe(20_002);
   });
   const finalStats = await getStats(watcher.pid);
   expect(initialStats.memory).toBe(finalStats.memory);
